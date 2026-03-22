@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CryptoLens — AI Price Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:#080d14;--bg1:#0d1420;--bg2:#111c2d;--bg3:#162034;
+    --border:#1e2f45;--border2:#243548;
+    --teal:#00d4aa;--teal-dim:#00d4aa22;--teal-mid:#00d4aa55;
+    --coral:#ff6b6b;--amber:#ffbe3d;--blue:#4da6ff;
+    --muted:#4a6785;--text:#c8ddef;--text2:#7a9ab5;--text3:#3d5970;
+    --font-mono:'IBM Plex Mono',monospace;--font-disp:'Syne',sans-serif;
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--font-mono);min-height:100vh;overflow-x:hidden}
+  body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,212,170,.015) 2px,rgba(0,212,170,.015) 4px);pointer-events:none;z-index:0}
+
+  .live-bar{position:relative;z-index:20;background:var(--bg1);border-bottom:1px solid var(--border);padding:0 1.5rem;height:44px;display:flex;align-items:center;gap:2rem;overflow:hidden}
+  .live-bar-label{font-size:.62rem;color:var(--text3);letter-spacing:.1em;text-transform:uppercase;flex-shrink:0}
+  .live-price-wrap{display:flex;align-items:center;gap:0;flex:1}
+  .live-coin{display:flex;align-items:center;gap:.5rem;padding:0 .9rem;border-right:1px solid var(--border)}
+  .live-coin:last-child{border-right:none}
+  .live-coin-name{font-size:.65rem;color:var(--text3)}
+  .live-coin-price{font-size:.8rem;font-weight:500;color:var(--text);transition:color .4s}
+  .live-coin-price.flash-up{color:var(--teal)}
+  .live-coin-price.flash-down{color:var(--coral)}
+  .live-coin-chg{font-size:.63rem}
+  .live-coin-chg.up{color:var(--teal)}
+  .live-coin-chg.down{color:var(--coral)}
+  .live-dot{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 6px var(--teal);animation:blink 1.4s ease-in-out infinite;flex-shrink:0}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+  .live-ts{font-size:.6rem;color:var(--text3);margin-left:auto;flex-shrink:0}
+
+  header{position:relative;z-index:10;background:var(--bg1);border-bottom:1px solid var(--border);padding:0 2rem;display:flex;align-items:center;justify-content:space-between;height:56px}
+  .logo{font-family:var(--font-disp);font-size:1.2rem;font-weight:800;letter-spacing:-.02em;color:#fff;display:flex;align-items:center;gap:10px}
+  .logo-dot{width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 12px var(--teal);animation:pulse 2s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(.85)}}
+  .header-right{display:flex;align-items:center;gap:1.5rem;font-size:.72rem;color:var(--text2)}
+  .status-pill{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:20px;border:1px solid var(--border);background:var(--bg2);font-size:.7rem}
+  .status-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);transition:background .4s,box-shadow .4s}
+  .status-dot.live{background:var(--teal);box-shadow:0 0 8px var(--teal)}
+  .status-dot.error{background:var(--coral)}
+
+  .layout{position:relative;z-index:1;display:grid;grid-template-columns:280px 1fr;height:calc(100vh - 100px)}
+  .sidebar{background:var(--bg1);border-right:1px solid var(--border);overflow-y:auto;padding:1.25rem 1.1rem;display:flex;flex-direction:column;gap:1.25rem}
+  .sidebar::-webkit-scrollbar{width:4px}
+  .sidebar::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+  .panel-label{font-size:.62rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--text3);margin-bottom:.5rem}
+  .ticker-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .ticker-btn{all:unset;cursor:pointer;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-family:var(--font-mono);font-size:.72rem;color:var(--text2);text-align:center;transition:all .18s}
+  .ticker-btn:hover{border-color:var(--teal-mid);color:var(--teal);background:var(--teal-dim)}
+  .ticker-btn.active{border-color:var(--teal);color:var(--teal);background:var(--teal-dim)}
+
+  /* Date range selector */
+  .date-block{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+  .date-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .date-label{font-size:.65rem;color:var(--text3)}
+  .date-val{font-size:.72rem;color:var(--teal);font-weight:500}
+  .date-note{font-size:.62rem;color:var(--text3);margin-top:4px;line-height:1.5}
+  .date-note span{color:var(--amber)}
+  .preset-row{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px}
+  .preset-btn{all:unset;cursor:pointer;text-align:center;padding:5px 0;font-size:.65rem;border-radius:5px;border:1px solid var(--border);color:var(--text2);background:var(--bg);transition:all .15s}
+  .preset-btn:hover{border-color:var(--teal-mid);color:var(--teal);background:var(--teal-dim)}
+  .preset-btn.active{border-color:var(--teal);color:var(--teal);background:var(--teal-dim)}
+
+  .param-row{display:flex;justify-content:space-between;align-items:center;font-size:.72rem;color:var(--text2);margin-bottom:5px}
+  .param-val{color:var(--teal);font-weight:500}
+  input[type=range]{-webkit-appearance:none;width:100%;height:3px;background:var(--border2);border-radius:2px;outline:none;margin-bottom:.85rem}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal-mid);cursor:pointer}
+  .action-btn{all:unset;cursor:pointer;display:block;width:100%;text-align:center;padding:9px;border-radius:8px;font-family:var(--font-mono);font-size:.75rem;font-weight:600;letter-spacing:.05em;transition:all .18s}
+  .btn-primary{background:var(--teal);color:#000}
+  .btn-primary:hover{background:#00f0c2}
+  .btn-primary:active{transform:scale(.98)}
+  .btn-secondary{background:transparent;border:1px solid var(--border2);color:var(--text2);margin-top:7px}
+  .btn-secondary:hover{border-color:var(--blue);color:var(--blue);background:rgba(77,166,255,.06)}
+  .btn-secondary:disabled{opacity:.35;cursor:default}
+  .metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .metric-card{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:9px 11px}
+  .metric-label{font-size:.6rem;color:var(--text3);letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px}
+  .metric-value{font-size:1rem;font-weight:500;color:var(--teal)}
+  .metric-value.warn{color:var(--amber)}
+  .metric-value.bad{color:var(--coral)}
+  .log-box{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:9px;font-size:.64rem;color:var(--text3);height:110px;overflow-y:auto;line-height:1.8}
+  .log-box::-webkit-scrollbar{width:3px}
+  .log-box::-webkit-scrollbar-thumb{background:var(--border)}
+  .log-line{display:block}
+  .log-line.ok{color:var(--teal)}
+  .log-line.err{color:var(--coral)}
+  .log-line.info{color:var(--text2)}
+
+  .main{display:flex;flex-direction:column;overflow:hidden}
+  .stat-bar{display:flex;align-items:stretch;border-bottom:1px solid var(--border);background:var(--bg1);flex-shrink:0}
+  .stat-item{padding:.65rem 1.25rem;border-right:1px solid var(--border);min-width:130px}
+  .stat-item:last-child{border-right:none}
+  .stat-label{font-size:.6rem;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:3px}
+  .stat-value{font-size:1rem;font-weight:500;color:var(--text)}
+  .stat-value.up{color:var(--teal)}
+  .stat-value.down{color:var(--coral)}
+
+  .live-card{background:var(--bg1);border:1px solid var(--teal-mid);border-radius:12px;padding:1rem 1.25rem;display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+  .live-stat-label{font-size:.6rem;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+  .live-stat-val{font-size:1.3rem;font-weight:600;color:var(--teal);font-family:var(--font-disp)}
+  .live-stat-val.sm{font-size:.95rem}
+  .live-stat-sub{font-size:.68rem;margin-top:2px}
+  .live-stat-sub.up{color:var(--teal)}
+  .live-stat-sub.down{color:var(--coral)}
+  .pulse-ring{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 0 var(--teal);animation:ring 1.8s ease-out infinite;margin-right:6px;vertical-align:middle}
+  @keyframes ring{0%{box-shadow:0 0 0 0 rgba(0,212,170,.6)}70%{box-shadow:0 0 0 8px rgba(0,212,170,0)}100%{box-shadow:0 0 0 0 rgba(0,212,170,0)}}
+
+  .charts{flex:1;overflow-y:auto;padding:1.25rem;display:flex;flex-direction:column;gap:1.25rem}
+  .charts::-webkit-scrollbar{width:5px}
+  .charts::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+  .chart-card{background:var(--bg1);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .chart-header{display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem;border-bottom:1px solid var(--border)}
+  .chart-title{font-family:var(--font-disp);font-size:.88rem;font-weight:700;color:var(--text)}
+  .chart-legend{display:flex;gap:1rem;font-size:.63rem;color:var(--text2)}
+  .legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  .chart-body{padding:.9rem 1.25rem 1.1rem}
+  canvas{display:block;width:100%!important}
+  .forecast-table{width:100%;border-collapse:collapse;font-size:.73rem}
+  .forecast-table th{font-size:.6rem;text-transform:uppercase;letter-spacing:.1em;color:var(--text3);text-align:left;padding:7px 16px;border-bottom:1px solid var(--border);font-weight:500}
+  .forecast-table td{padding:9px 16px;border-bottom:1px solid var(--border);color:var(--text2)}
+  .forecast-table tr:last-child td{border-bottom:none}
+  .forecast-table tr:hover td{color:var(--text);background:rgba(255,255,255,.015)}
+  .forecast-price{color:var(--teal);font-weight:500}
+  .forecast-change.up{color:var(--teal)}
+  .forecast-change.down{color:var(--coral)}
+  .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2.5rem;color:var(--text3);font-size:.76rem;text-align:center;gap:.6rem}
+  .empty-icon{font-size:1.8rem;opacity:.4}
+  .loader{display:inline-block;width:13px;height:13px;border:2px solid var(--border2);border-top-color:var(--teal);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-right:5px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  .fade-in{animation:fadeUp .4s ease both}
+</style>
+</head>
+<body>
+
+<div class="live-bar">
+  <span class="live-dot"></span>
+  <span class="live-bar-label">Live</span>
+  <div class="live-price-wrap" id="ticker-bar"><span style="font-size:.7rem;color:var(--text3)">Loading…</span></div>
+  <span class="live-ts" id="live-ts"></span>
+</div>
+
+<header>
+  <div class="logo"><div class="logo-dot"></div>CryptoLens</div>
+  <div class="header-right">
+    <span id="header-ticker" style="color:var(--text2)">No ticker loaded</span>
+    <div class="status-pill">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">idle</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+
+    <div>
+      <div class="panel-label">Select Coin</div>
+      <div class="ticker-grid">
+        <button class="ticker-btn active" data-ticker="BTC-USD">BTC</button>
+        <button class="ticker-btn" data-ticker="ETH-USD">ETH</button>
+        <button class="ticker-btn" data-ticker="SOL-USD">SOL</button>
+        <button class="ticker-btn" data-ticker="BNB-USD">BNB</button>
+        <button class="ticker-btn" data-ticker="XRP-USD">XRP</button>
+        <button class="ticker-btn" data-ticker="ADA-USD">ADA</button>
+      </div>
+    </div>
+
+    <!-- Smart date range picker -->
+    <div>
+      <div class="panel-label">Training Data Range</div>
+      <div class="date-block">
+        <div class="date-row">
+          <span class="date-label">Start</span>
+          <span class="date-val" id="display-start">2022-01-01</span>
+        </div>
+        <div class="date-row">
+          <span class="date-label">End</span>
+          <span class="date-val" id="display-end">—</span>
+        </div>
+        <div class="date-note">
+          End is always <span>yesterday</span> — yfinance has a 1-day delay. Pick your start:
+        </div>
+        <div class="preset-row">
+          <button class="preset-btn" onclick="setPreset(1)">1 yr</button>
+          <button class="preset-btn active" onclick="setPreset(2)">2 yr</button>
+          <button class="preset-btn" onclick="setPreset(4)">4 yr</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Model Parameters</div>
+      <div class="param-row"><span>Lookback window</span><span class="param-val" id="lb-val">60 days</span></div>
+      <input type="range" id="lb-slider" min="20" max="120" value="60" oninput="document.getElementById('lb-val').textContent=this.value+' days'">
+      <div class="param-row"><span>Epochs</span><span class="param-val" id="ep-val">30</span></div>
+      <input type="range" id="ep-slider" min="5" max="60" value="30" oninput="document.getElementById('ep-val').textContent=this.value">
+      <div class="param-row"><span>Forecast days</span><span class="param-val" id="fc-val">7 days</span></div>
+      <input type="range" id="fc-slider" min="3" max="14" value="7" oninput="document.getElementById('fc-val').textContent=this.value+' days'">
+    </div>
+
+    <div>
+      <div class="panel-label">Actions</div>
+      <button class="action-btn btn-primary" id="btn-fetch" onclick="fetchData()">Load Data</button>
+      <button class="action-btn btn-secondary" id="btn-train" onclick="trainModel()" disabled>Train Model</button>
+      <button class="action-btn btn-secondary" id="btn-forecast" onclick="getForecast()" disabled>Generate Forecast</button>
+    </div>
+
+    <div>
+      <div class="panel-label">Accuracy Metrics</div>
+      <div class="metric-grid">
+        <div class="metric-card"><div class="metric-label">MAE (USD)</div><div class="metric-value" id="mv-mae">—</div></div>
+        <div class="metric-card"><div class="metric-label">RMSE</div><div class="metric-value" id="mv-rmse">—</div></div>
+        <div class="metric-card"><div class="metric-label">MAPE %</div><div class="metric-value" id="mv-mape">—</div></div>
+        <div class="metric-card"><div class="metric-label">Samples</div><div class="metric-value" id="mv-rows">—</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Console</div>
+      <div class="log-box" id="log-box">
+        <span class="log-line info">[ CryptoLens Live Edition ready ]</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <main class="main">
+    <div class="stat-bar">
+      <div class="stat-item"><div class="stat-label">Asset</div><div class="stat-value" id="stat-ticker">—</div></div>
+      <div class="stat-item"><div class="stat-label">Live Price</div><div class="stat-value up" id="stat-price">—</div></div>
+      <div class="stat-item"><div class="stat-label">24h Change</div><div class="stat-value" id="stat-change">—</div></div>
+      <div class="stat-item"><div class="stat-label">Market Cap</div><div class="stat-value" id="stat-mcap">—</div></div>
+      <div class="stat-item"><div class="stat-label">Data Points</div><div class="stat-value" id="stat-rows">—</div></div>
+      <div class="stat-item"><div class="stat-label">Model Status</div><div class="stat-value" id="stat-model">Not trained</div></div>
+    </div>
+
+    <div class="charts">
+
+      <div class="live-card fade-in">
+        <div>
+          <div class="live-stat-label"><span class="pulse-ring"></span>Live Price</div>
+          <div class="live-stat-val" id="lc-price">—</div>
+          <div class="live-stat-sub" id="lc-change">Loading…</div>
+        </div>
+        <div>
+          <div class="live-stat-label">24h Volume</div>
+          <div class="live-stat-val sm" id="lc-vol">—</div>
+        </div>
+        <div>
+          <div class="live-stat-label">Market Cap</div>
+          <div class="live-stat-val sm" id="lc-mcap">—</div>
+        </div>
+        <div>
+          <div class="live-stat-label">Last Updated</div>
+          <div class="live-stat-val sm" id="lc-ts" style="font-size:.8rem;color:var(--text2)">—</div>
+          <div class="live-stat-sub" style="color:var(--text3)">refreshes every 30s</div>
+        </div>
+      </div>
+
+      <div class="chart-card fade-in" style="animation-delay:.05s">
+        <div class="chart-header">
+          <span class="chart-title">Price History</span>
+          <div class="chart-legend"><span><span class="legend-dot" style="background:var(--blue)"></span>Close Price</span></div>
+        </div>
+        <div class="chart-body">
+          <div class="empty-state" id="empty-history"><div class="empty-icon">📡</div><div>Load data to see price history</div></div>
+          <canvas id="chart-history" style="display:none;height:200px"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card fade-in" style="animation-delay:.1s">
+        <div class="chart-header">
+          <span class="chart-title">Actual vs Predicted</span>
+          <div class="chart-legend">
+            <span><span class="legend-dot" style="background:var(--blue)"></span>Actual</span>
+            <span><span class="legend-dot" style="background:var(--coral)"></span>Predicted</span>
+          </div>
+        </div>
+        <div class="chart-body">
+          <div class="empty-state" id="empty-eval"><div class="empty-icon">🤖</div><div>Train the model to see predictions</div></div>
+          <canvas id="chart-eval" style="display:none;height:200px"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card fade-in" style="animation-delay:.15s">
+        <div class="chart-header">
+          <span class="chart-title">Price Forecast</span>
+          <div class="chart-legend"><span><span class="legend-dot" style="background:var(--teal)"></span>Forecast</span></div>
+        </div>
+        <div class="chart-body">
+          <div class="empty-state" id="empty-forecast"><div class="empty-icon">🔮</div><div>Generate a forecast to see future predictions</div></div>
+          <canvas id="chart-forecast" style="display:none;height:160px"></canvas>
+        </div>
+        <div id="forecast-table-wrap" style="display:none;border-top:1px solid var(--border)">
+          <table class="forecast-table">
+            <thead><tr><th>Date</th><th>Predicted Price</th><th>Day Change</th><th>vs Live Price</th></tr></thead>
+            <tbody id="forecast-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script>
+const API = 'http://127.0.0.1:5000/api';
+let activeTicker = 'BTC-USD';
+let histChart = null, evalChart = null, fcChart = null;
+let livePrice = null;
+let selectedStart = '2022-01-01';
+
+// ── Compute yesterday safely ──────────────────────────────────────────
+function yesterday() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function yearsAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);         // start from yesterday
+  d.setFullYear(d.getFullYear() - n);
+  return d.toISOString().slice(0, 10);
+}
+
+// ── Init date display ─────────────────────────────────────────────────
+function initDates() {
+  document.getElementById('display-end').textContent = yesterday();
+  document.getElementById('display-start').textContent = selectedStart;
+}
+
+function setPreset(years) {
+  selectedStart = yearsAgo(years);
+  document.getElementById('display-start').textContent = selectedStart;
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+
+initDates();
+
+// ── Utilities ─────────────────────────────────────────────────────────
+function log(msg, type='info') {
+  const box = document.getElementById('log-box');
+  const ts  = new Date().toLocaleTimeString('en-GB', {hour12:false});
+  const el  = document.createElement('span');
+  el.className = `log-line ${type}`;
+  el.textContent = `[${ts}] ${msg}`;
+  box.appendChild(el);
+  box.appendChild(document.createElement('br'));
+  box.scrollTop = box.scrollHeight;
+}
+
+function setStatus(state) {
+  const dot = document.getElementById('status-dot');
+  const txt = document.getElementById('status-text');
+  dot.className = 'status-dot';
+  if (state === 'live')       { dot.classList.add('live');  txt.textContent = 'live'; }
+  else if (state === 'error') { dot.classList.add('error'); txt.textContent = 'error'; }
+  else                        { txt.textContent = state; }
+}
+
+function fmt(n, d=2) {
+  return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',
+    minimumFractionDigits:d,maximumFractionDigits:d}).format(n);
+}
+
+function fmtBig(n) {
+  if (n >= 1e12) return '$'+(n/1e12).toFixed(2)+'T';
+  if (n >= 1e9)  return '$'+(n/1e9).toFixed(2)+'B';
+  if (n >= 1e6)  return '$'+(n/1e6).toFixed(2)+'M';
+  return fmt(n);
+}
+
+const chartOpts = {
+  responsive:true, maintainAspectRatio:false,
+  plugins:{legend:{display:false}, tooltip:{
+    backgroundColor:'#0d1420',borderColor:'#1e2f45',borderWidth:1,
+    titleColor:'#7a9ab5',bodyColor:'#c8ddef',
+    titleFont:{family:"'IBM Plex Mono'"},bodyFont:{family:"'IBM Plex Mono'",size:11},
+    callbacks:{label:ctx=>' '+fmt(ctx.parsed.y)}
+  }},
+  scales:{
+    x:{grid:{color:'#1e2f45'},ticks:{color:'#3d5970',font:{family:"'IBM Plex Mono'",size:10},maxTicksLimit:8,maxRotation:0}},
+    y:{position:'right',grid:{color:'#1e2f45'},ticks:{color:'#3d5970',font:{family:"'IBM Plex Mono'",size:10},callback:v=>fmtBig(v)}}
+  },
+  elements:{point:{radius:0,hitRadius:10}},
+  interaction:{intersect:false,mode:'index'},
+};
+
+// ── Ticker buttons ────────────────────────────────────────────────────
+document.querySelectorAll('.ticker-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.ticker-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeTicker = btn.dataset.ticker;
+    fetchLiveSingle(activeTicker);
+  });
+});
+
+// ── LIVE PRICES ───────────────────────────────────────────────────────
+const ALL_TICKERS = ['BTC-USD','ETH-USD','SOL-USD','BNB-USD','XRP-USD','ADA-USD'];
+let prevPrices = {};
+
+async function fetchLiveAll() {
+  const bar = document.getElementById('ticker-bar');
+  try {
+    const results = await Promise.all(
+      ALL_TICKERS.map(t => fetch(`${API}/live?ticker=${t}`).then(r=>r.json()).catch(()=>({ok:false})))
+    );
+    bar.innerHTML = '';
+    results.forEach(data => {
+      if (!data.ok) return;
+      const sym  = data.ticker.replace('-USD','');
+      const prev = prevPrices[data.ticker];
+      const dir  = prev ? (data.price > prev ? 'flash-up' : data.price < prev ? 'flash-down' : '') : '';
+      prevPrices[data.ticker] = data.price;
+      const chgCls = data.change_24h >= 0 ? 'up' : 'down';
+      const div = document.createElement('div');
+      div.className = 'live-coin';
+      div.innerHTML = `
+        <span class="live-coin-name">${sym}</span>
+        <span class="live-coin-price ${dir}">${fmt(data.price)}</span>
+        <span class="live-coin-chg ${chgCls}">${data.change_24h>=0?'+':''}${data.change_24h.toFixed(2)}%</span>`;
+      bar.appendChild(div);
+      if (data.ticker === activeTicker) updateLiveCard(data);
+    });
+    document.getElementById('live-ts').textContent = results.find(r=>r.ok)?.timestamp || '';
+  } catch(e) {
+    bar.innerHTML = `<span style="font-size:.68rem;color:var(--coral)">Live feed unavailable</span>`;
+  }
+}
+
+async function fetchLiveSingle(ticker) {
+  try {
+    const res  = await fetch(`${API}/live?ticker=${ticker}`);
+    const data = await res.json();
+    if (data.ok) updateLiveCard(data);
+  } catch(e) {}
+}
+
+function updateLiveCard(data) {
+  livePrice = data.price;
+  const chgCls  = data.change_24h >= 0 ? 'up' : 'down';
+  const chgSign = data.change_24h >= 0 ? '+' : '';
+  document.getElementById('lc-price').textContent  = fmt(data.price);
+  const chgEl = document.getElementById('lc-change');
+  chgEl.textContent = `${chgSign}${data.change_24h.toFixed(2)}% (24h)`;
+  chgEl.className   = `live-stat-sub ${chgCls}`;
+  document.getElementById('lc-vol').textContent   = fmtBig(data.volume_24h);
+  document.getElementById('lc-mcap').textContent  = fmtBig(data.market_cap);
+  document.getElementById('lc-ts').textContent    = data.timestamp;
+  document.getElementById('stat-price').textContent  = fmt(data.price);
+  document.getElementById('stat-price').className    = `stat-value ${chgCls}`;
+  document.getElementById('stat-change').textContent = `${chgSign}${data.change_24h.toFixed(2)}%`;
+  document.getElementById('stat-change').className   = `stat-value ${chgCls}`;
+  document.getElementById('stat-mcap').textContent   = fmtBig(data.market_cap);
+}
+
+fetchLiveAll();
+setInterval(fetchLiveAll, 30000);
+
+// ── FETCH DATA ────────────────────────────────────────────────────────
+async function fetchData() {
+  const btn = document.getElementById('btn-fetch');
+  btn.innerHTML = '<span class="loader"></span>Loading…';
+  btn.disabled  = true;
+  setStatus('fetching…');
+  // Always send selectedStart — backend enforces safe end date (yesterday)
+  log(`Fetching ${activeTicker} from ${selectedStart} to yesterday…`);
+
+  try {
+    const res  = await fetch(`${API}/history?ticker=${activeTicker}&start=${selectedStart}`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+
+    // Show the actual dates the server used
+    document.getElementById('display-start').textContent = data.start || selectedStart;
+    document.getElementById('display-end').textContent   = data.end   || yesterday();
+
+    const prices = data.prices;
+    const vals   = prices.map(p => p.price);
+    const dates  = prices.map(p => p.date.slice(5));
+
+    document.getElementById('stat-ticker').textContent = activeTicker;
+    document.getElementById('stat-rows').textContent   = prices.length;
+    document.getElementById('mv-rows').textContent     = prices.length;
+    document.getElementById('header-ticker').textContent = activeTicker;
+
+    document.getElementById('empty-history').style.display = 'none';
+    const canvas = document.getElementById('chart-history');
+    canvas.style.display = 'block'; canvas.style.height = '200px';
+
+    if (histChart) histChart.destroy();
+    histChart = new Chart(canvas, {
+      type:'line',
+      data:{labels:dates,datasets:[{
+        data:vals,borderColor:'#4da6ff',borderWidth:1.5,
+        backgroundColor:ctx=>{
+          const g=ctx.chart.ctx.createLinearGradient(0,0,0,200);
+          g.addColorStop(0,'rgba(77,166,255,.18)');g.addColorStop(1,'rgba(77,166,255,0)');return g;
+        },fill:true,tension:0.3
+      }]},
+      options:{...chartOpts}
+    });
+
+    document.getElementById('btn-train').disabled    = false;
+    document.getElementById('btn-forecast').disabled = true;
+    document.getElementById('stat-model').textContent = 'Not trained';
+    setStatus('live');
+    log(`Loaded ${prices.length} days  [${data.start} → ${data.end}]`, 'ok');
+
+  } catch(e) {
+    setStatus('error'); log(`Error: ${e.message}`, 'err');
+  } finally {
+    btn.innerHTML = 'Load Data'; btn.disabled = false;
+  }
+}
+
+// ── TRAIN ─────────────────────────────────────────────────────────────
+async function trainModel() {
+  const btn = document.getElementById('btn-train');
+  const lb  = parseInt(document.getElementById('lb-slider').value);
+  const ep  = parseInt(document.getElementById('ep-slider').value);
+  btn.innerHTML = '<span class="loader"></span>Training…';
+  btn.disabled  = true;
+  document.getElementById('btn-fetch').disabled    = true;
+  document.getElementById('btn-forecast').disabled = true;
+  document.getElementById('stat-model').textContent = 'Training…';
+  setStatus('training…');
+  log(`Training LSTM — lookback=${lb} epochs=${ep}…`);
+
+  try {
+    const res  = await fetch(`${API}/train`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({lookback:lb,epochs:ep})
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+
+    const m = data.metrics;
+    document.getElementById('mv-mae').textContent  = '$'+m.mae.toLocaleString();
+    document.getElementById('mv-rmse').textContent = '$'+m.rmse.toLocaleString();
+    const mapeEl = document.getElementById('mv-mape');
+    mapeEl.textContent = m.mape.toFixed(1)+'%';
+    mapeEl.className   = 'metric-value'+(m.mape<5?'':m.mape<10?' warn':' bad');
+
+    document.getElementById('empty-eval').style.display = 'none';
+    const canvas = document.getElementById('chart-eval');
+    canvas.style.display='block'; canvas.style.height='200px';
+
+    if (evalChart) evalChart.destroy();
+    evalChart = new Chart(canvas,{
+      type:'line',
+      data:{labels:data.chart.map(c=>c.date.slice(5)),datasets:[
+        {label:'Actual',   data:data.chart.map(c=>c.actual),   borderColor:'#4da6ff',borderWidth:1.5,tension:0.3,fill:false},
+        {label:'Predicted',data:data.chart.map(c=>c.predicted),borderColor:'#ff6b6b',borderWidth:1.5,borderDash:[4,3],tension:0.3,fill:false}
+      ]},
+      options:{...chartOpts,plugins:{...chartOpts.plugins,tooltip:{...chartOpts.plugins.tooltip,
+        callbacks:{label:ctx=>` ${ctx.dataset.label}: ${fmt(ctx.parsed.y)}`}}}}
+    });
+
+    document.getElementById('stat-model').textContent = 'Trained ✓';
+    document.getElementById('btn-forecast').disabled  = false;
+    setStatus('live');
+    log(`Training complete — MAE=$${m.mae.toLocaleString()} MAPE=${m.mape.toFixed(1)}%`, 'ok');
+
+  } catch(e) {
+    setStatus('error'); log(`Training error: ${e.message}`,'err');
+  } finally {
+    btn.innerHTML='Train Model'; btn.disabled=false;
+    document.getElementById('btn-fetch').disabled=false;
+  }
+}
+
+// ── FORECAST ──────────────────────────────────────────────────────────
+async function getForecast() {
+  const btn  = document.getElementById('btn-forecast');
+  const days = parseInt(document.getElementById('fc-slider').value);
+  btn.innerHTML='<span class="loader"></span>Forecasting…';
+  btn.disabled=true;
+  setStatus('forecasting…');
+  log(`Generating ${days}-day forecast…`);
+
+  try {
+    const res  = await fetch(`${API}/forecast?days=${days}`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+
+    const fc     = data.forecast;
+    const prices = fc.map(f=>f.price);
+    const dates  = fc.map(f=>f.date.slice(5));
+
+    document.getElementById('empty-forecast').style.display='none';
+    const canvas = document.getElementById('chart-forecast');
+    canvas.style.display='block'; canvas.style.height='160px';
+
+    if (fcChart) fcChart.destroy();
+    fcChart = new Chart(canvas,{
+      type:'line',
+      data:{labels:dates,datasets:[{
+        data:prices,borderColor:'#00d4aa',borderWidth:2,
+        backgroundColor:ctx=>{
+          const g=ctx.chart.ctx.createLinearGradient(0,0,0,160);
+          g.addColorStop(0,'rgba(0,212,170,.2)');g.addColorStop(1,'rgba(0,212,170,0)');return g;
+        },fill:true,tension:0.4,
+        pointRadius:4,pointBackgroundColor:'#00d4aa',pointBorderColor:'#080d14',pointBorderWidth:2,
+      }]},
+      options:{...chartOpts}
+    });
+
+    const tbody=document.getElementById('forecast-tbody');
+    tbody.innerHTML='';
+    fc.forEach((row,i)=>{
+      const base   = i===0?(livePrice||fc[0].price):fc[i-1].price;
+      const pct    = ((row.price-base)/base*100);
+      const vsLive = livePrice?((row.price-livePrice)/livePrice*100):0;
+      const tr=document.createElement('tr');
+      tr.innerHTML=`
+        <td>${row.date}</td>
+        <td class="forecast-price">${fmt(row.price)}</td>
+        <td class="forecast-change ${pct>=0?'up':'down'}">${pct>=0?'+':''}${pct.toFixed(2)}%</td>
+        <td class="forecast-change ${vsLive>=0?'up':'down'}">${vsLive>=0?'+':''}${vsLive.toFixed(2)}%</td>`;
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('forecast-table-wrap').style.display='block';
+    setStatus('live');
+    log(`${days}-day forecast ready.`,'ok');
+
+  } catch(e) {
+    setStatus('error'); log(`Forecast error: ${e.message}`,'err');
+  } finally {
+    btn.innerHTML='Generate Forecast'; btn.disabled=false;
+  }
+}
+
+log('Live price feed starting…','info');
+</script>
+</body>
+</html>
